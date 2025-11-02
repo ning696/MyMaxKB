@@ -1,0 +1,123 @@
+import errno
+import os
+import yaml
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PROJECT_DIR = os.path.dirname(BASE_DIR)
+
+class Config(dict):
+    defaults = {
+        # 数据库相关配置"
+        "DB_HOST": "115.190.30.49",
+        "DB_PORT": 5432,
+        "DB_USER": "postgres",
+        "DB_PASSWORD": "Zc112325!",
+        "DB_ENGINE": "dj_db_conn_pool.backends.postgresql",
+        "DB_MAX_OVERFLOW": 80,
+        'LOCAL_MODEL_HOST': '127.0.0.1',
+        'LOCAL_MODEL_PORT': '11636',
+        'LOCAL_MODEL_PROTOCOL': "http",
+        'LOCAL_MODEL_HOST_WORKER': 1,
+        # 语言
+        'LANGUAGE_CODE': 'zh-CN',
+        "DEBUG": False,
+        # redis host
+        'REDIS_HOST': '115.190.30.49',
+        # 端口
+        'REDIS_PORT': 6379,
+        # 密码
+        'REDIS_PASSWORD': '',
+        # 库
+        'REDIS_DB': 0,
+        # 最大连接数
+        'REDIS_MAX_CONNECTIONS': 100
+    }
+
+    def get_db_setting(self)-> dict:
+        return {
+            "NAME": self.get('DB_NAME'),
+            "HOST": self.get('DB_HOST'),
+            "PORT": self.get('DB_PORT'),
+            "USER": self.get('DB_USER'),
+            "PASSWORD": self.get('DB_PASSWORD'),
+            "ENGINE": self.get('DB_ENGINE'),
+            "CONN_MAX_AGE": 0,
+            "POOL_OPTIONS": {
+                "POOL_SIZE": 20,
+                "MAX_OVERFLOW": int(self.get('DB_MAX_OVERFLOW')),
+                "RECYCLE": 1800,
+                "PRE_PING": True,
+                "TIMEOUT": 30
+            }
+        }
+
+
+class ConfigManager:
+    config_class = Config
+
+    def __init__(self, root_path):
+        self.root_path = root_path
+        self.config = self.config_class()
+        for key in self.config_class.defaults:
+            self.config[key] = self.config_class.defaults[key]
+
+    def load_from_yml(self):
+        for i in ['config_example.yml', 'config.yaml', 'config.yml']:
+            if not os.path.isfile(os.path.join(self.root_path, i)):
+                continue
+            loaded = self.from_yaml(i)
+            if loaded:
+                return True
+        msg = f"""
+
+                   Error: No config file found.
+
+                   You can run `cp config_example.yml {self.root_path}/config.yml`, and edit it.
+
+                   """
+        raise ImportError(msg)
+
+    def from_yaml(self, filename, silent=False):
+        if self.root_path:
+            filename = os.path.join(self.root_path, filename)
+        try:
+            with open(filename, 'rt', encoding='utf8') as f:
+                obj = yaml.safe_load(f)
+        except IOError as e:
+            if silent and e.errno in (errno.ENOENT, errno.EISDIR):
+                return False
+            e.strerror = 'Unable to load configuration file (%s)' % e.strerror
+            raise
+        if obj:
+            return self.from_mapping(obj)
+        return True
+
+    def from_mapping(self, *mapping, **kwargs):
+        """Updates the config like :meth:`update` ignoring items with non-upper
+        keys.
+
+        .. versionadded:: 0.11
+        """
+        mappings = []
+        if len(mapping) == 1:
+            if hasattr(mapping[0], 'items'):
+                mappings.append(mapping[0].items())
+            else:
+                mappings.append(mapping[0])
+        elif len(mapping) > 1:
+            raise TypeError(
+                'expected at most 1 positional argument, got %d' % len(mapping)
+            )
+        mappings.append(kwargs.items())
+        for mapping in mappings:
+            for (key, value) in mapping:
+                if key.isupper():
+                    self.config[key] = value
+        return True
+
+    @classmethod
+    def load_user_config(cls, root_path=None):
+        manager = cls(root_path=root_path)
+        manager.load_from_yml()
+        config = manager.config
+        return config
